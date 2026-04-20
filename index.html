@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>部首冒險記：漢字勇者傳 v1.1.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@900&family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #1a1a1a; color: #e0e0e0; overflow-x: hidden; }
+        .font-serif-tc { font-family: 'Noto Serif TC', serif; }
+        
+        .rpg-card { background: linear-gradient(145deg, #2a2a2a, #1f1f1f); border: 2px solid #3d3d3d; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        .hp-bar { transition: width 0.5s ease-out; }
+        .floating-radical { animation: float 3s ease-in-out infinite; cursor: pointer; }
+        @keyframes float { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-20px) rotate(5deg); } }
+        
+        .shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake { 10%, 90% { transform: translate3d(-1px, 0, 0); } 20%, 80% { transform: translate3d(2px, 0, 0); } 30%, 50%, 70% { transform: translate3d(-4px, 0, 0); } 40%, 60% { transform: translate3d(4px, 0, 0); } }
+        
+        /* 選取狀態樣式 */
+        .selected-material { border-color: #60a5fa !important; background: rgba(96, 165, 250, 0.2) !important; box-shadow: 0 0 20px rgba(96, 165, 250, 0.5); transform: scale(1.1); }
+        .inventory-item { transition: all 0.2s; cursor: pointer; position: relative; }
+        .inventory-item:hover { transform: translateY(-5px); border-color: #4b5563; }
+        
+        .altar-active { animation: altar-glow 2s infinite alternate; cursor: pointer; }
+        @keyframes altar-glow { from { border-color: #3b82f6; box-shadow: 0 0 5px #3b82f6; } to { border-color: #60a5fa; box-shadow: 0 0 20px #60a5fa; } }
+        
+        .success-flash { animation: success-flash 0.6s ease-out; }
+        @keyframes success-flash { 0% { background: white; } 100% { background: transparent; } }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4">
+
+    <!-- RPG Header -->
+    <header class="w-full max-w-4xl rpg-card rounded-2xl p-4 mb-6 flex justify-between items-center sticky top-0 z-50">
+        <div class="flex items-center gap-4">
+            <div class="w-12 h-12 bg-amber-500 rounded-full flex items-center justify-center border-2 border-amber-200 shadow-lg">
+                <i data-lucide="user" class="text-white"></i>
+            </div>
+            <div>
+                <div class="text-xs font-bold text-amber-500 uppercase tracking-widest">Radical Hero</div>
+                <div class="flex gap-2 items-center">
+                    <span class="text-lg font-black">Lv.1</span>
+                    <div class="w-32 h-3 bg-gray-700 rounded-full overflow-hidden">
+                        <div id="hp-bar" class="hp-bar h-full bg-red-500 w-full"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="text-center">
+            <div class="text-[10px] text-gray-400 font-bold uppercase tracking-widest">Inventory</div>
+            <div id="stat-radicals" class="text-green-400 font-black">0 / 3</div>
+        </div>
+    </header>
+
+    <main id="game-container" class="w-full max-w-4xl relative min-h-[600px]">
+        
+        <!-- PHASE 1: COLLECT -->
+        <section id="phase-collect" class="flex flex-col items-center">
+            <div class="text-center mb-8">
+                <h2 class="text-3xl font-black text-green-400 mb-2">Phase 1: Radical Forest</h2>
+                <p class="text-gray-400 font-medium">Click the floating souls to harvest materials!</p>
+            </div>
+            <div id="forest-area" class="w-full h-[400px] bg-emerald-950/20 rounded-[3rem] border-4 border-dashed border-emerald-800/50 relative overflow-hidden backdrop-blur-sm"></div>
+        </section>
+
+        <!-- PHASE 2: FORGE (REWORKED TO TAP-TO-COMBINE) -->
+        <section id="phase-forge" class="hidden flex flex-col items-center">
+            <div class="text-center mb-8">
+                <h2 class="text-3xl font-black text-blue-400 mb-2">Phase 2: The Ancient Forge</h2>
+                <p class="text-gray-400 mt-4" id="forge-instruction">Step 1: Select a material from your bag.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 w-full">
+                <div class="rpg-card p-8 rounded-3xl flex flex-col items-center gap-6 border-blue-900/30">
+                    <div class="text-xs font-bold text-blue-400 uppercase tracking-widest bg-blue-950/50 px-3 py-1 rounded-full">Materials Bag</div>
+                    <div id="forge-materials" class="flex flex-wrap gap-4 justify-center min-h-[120px]"></div>
+                </div>
+                <div class="rpg-card p-8 rounded-3xl flex flex-col items-center gap-8 border-blue-400/20">
+                    <div class="text-xs font-bold text-blue-400 uppercase tracking-widest">Altar of Fusion</div>
+                    <div class="flex items-center gap-6">
+                        <div id="forge-drop-zone" class="w-28 h-28 border-4 border-dashed border-gray-600 rounded-3xl flex items-center justify-center text-5xl text-gray-600 bg-gray-900 transition-all duration-300 transform active:scale-95">?</div>
+                        <div class="text-4xl text-gray-600 font-black">+</div>
+                        <div id="forge-component" class="w-28 h-28 bg-gray-800 border-2 border-gray-700 rounded-3xl flex items-center justify-center text-5xl font-serif-tc text-gray-100 shadow-xl">可</div>
+                    </div>
+                    <div id="forge-result" class="h-12 flex items-center justify-center font-bold text-xl text-center"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PHASE 3: BOSS -->
+        <section id="phase-boss" class="hidden flex flex-col items-center">
+            <div class="text-center mb-6">
+                <h2 class="text-3xl font-black text-red-500 mb-2 flex items-center gap-3 justify-center">
+                    <i data-lucide="shield-alert" class="w-8 h-8"></i> THE WORDLESS KING
+                </h2>
+                <div class="w-full max-w-md h-4 bg-gray-800 rounded-full mt-4 border-2 border-red-900/50 p-0.5 overflow-hidden">
+                    <div id="boss-hp" class="hp-bar h-full bg-gradient-to-r from-red-600 to-red-400 w-full rounded-full"></div>
+                </div>
+            </div>
+            <div class="relative w-full h-[280px] flex items-center justify-center mb-8">
+                <div id="boss-avatar" class="text-[12rem] filter drop-shadow-[0_0_20px_rgba(255,0,0,0.4)] font-serif-tc text-red-900 opacity-90 animate-pulse">魔</div>
+                <div id="damage-popup" class="absolute pointer-events-none text-5xl font-black text-yellow-400 hidden z-10">-100</div>
+            </div>
+            <div class="w-full rpg-card p-6 rounded-[2.5rem]">
+                <div id="sentence-container" class="flex flex-wrap justify-center gap-4 mb-10 text-3xl font-black min-h-[70px] bg-black/20 p-4 rounded-2xl border border-white/5"></div>
+                <div id="word-arsenal" class="flex flex-wrap justify-center gap-4"></div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Overlay UI -->
+    <div id="game-overlay" class="hidden fixed inset-0 bg-black/95 z-[100] flex flex-col items-center justify-center p-8 text-center backdrop-blur-xl">
+        <div id="overlay-icon" class="mb-6 text-amber-500"><i data-lucide="sword" class="w-20 h-20"></i></div>
+        <h3 id="overlay-title" class="text-5xl font-black mb-4 text-white">Victory</h3>
+        <p id="overlay-desc" class="text-xl text-gray-400 mb-12 max-w-md"></p>
+        <button id="btn-overlay-action" class="bg-gradient-to-br from-amber-400 to-amber-600 text-black px-16 py-5 rounded-2xl font-black text-2xl shadow-xl hover:scale-105 transition-transform">Proceed</button>
+    </div>
+
+    <script>
+        const apiKey = "";
+        const WORDS_DATABASE = [
+            { target: '河', radical: '氵', component: '可', sentence: ['這', '條', '_', '很', '急'], missingIndex: 2 },
+            { target: '松', radical: '木', component: '公', sentence: ['那', '棵', '_', '很', '高'], missingIndex: 2 },
+            { target: '語', radical: '言', component: '吾', sentence: ['我', '學', '習', '_', '言'], missingIndex: 3 }
+        ];
+
+        let state = {
+            hp: 100,
+            radicalsCollected: [], 
+            forgedWords: [],
+            currentPhase: 'collect',
+            currentBossTarget: null,
+            bossHp: 100,
+            selectedRadicalIndex: null // For Phase 2
+        };
+
+        const elements = {
+            forest: document.getElementById('forest-area'),
+            radCount: document.getElementById('stat-radicals'),
+            forgeMaterials: document.getElementById('forge-materials'),
+            dropZone: document.getElementById('forge-drop-zone'),
+            forgeResult: document.getElementById('forge-result'),
+            overlay: document.getElementById('game-overlay'),
+            bossHp: document.getElementById('boss-hp'),
+            sentence: document.getElementById('sentence-container'),
+            arsenal: document.getElementById('word-arsenal'),
+            hpBar: document.getElementById('hp-bar'),
+            forgeComponent: document.getElementById('forge-component'),
+            instruction: document.getElementById('forge-instruction')
+        };
+
+        lucide.createIcons();
+
+        // --- Audio ---
+        function pcmToWav(pcmData, sampleRate = 24000) {
+            const buffer = new ArrayBuffer(44 + pcmData.length * 2);
+            const view = new DataView(buffer);
+            const writeString = (offset, string) => { for (let i = 0; i < string.length; i++) view.setUint8(offset + i, string.charCodeAt(i)); };
+            writeString(0, 'RIFF'); view.setUint32(4, 36 + pcmData.length * 2, true);
+            writeString(8, 'WAVE'); writeString(12, 'fmt ');
+            view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+            writeString(36, 'data'); view.setUint32(40, pcmData.length * 2, true);
+            for (let i = 0, offset = 44; i < pcmData.length; i++, offset += 2) view.setInt16(offset, pcmData[i], true);
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        async function speak(text) {
+            if (!apiKey) return;
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text }] }],
+                        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } } } }
+                    })
+                });
+                const result = await response.json();
+                const base64 = result.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+                if (base64) {
+                    const binary = atob(base64);
+                    const bytes = new Int16Array(binary.length / 2);
+                    for (let i = 0; i < binary.length; i += 2) bytes[i / 2] = (binary.charCodeAt(i + 1) << 8) | binary.charCodeAt(i);
+                    new Audio(URL.createObjectURL(pcmToWav(bytes))).play();
+                }
+            } catch (e) { console.error(e); }
+        }
+
+        // --- PHASE 1: COLLECT ---
+        function spawnRadical() {
+            if (state.currentPhase !== 'collect') return;
+            const rads = ['氵', '木', '言'];
+            const rad = rads[Math.floor(Math.random() * rads.length)];
+            const div = document.createElement('div');
+            div.className = "floating-radical absolute w-16 h-16 bg-white/5 border border-white/20 rounded-full flex items-center justify-center text-3xl font-black text-white hover:bg-white/20 transition-all";
+            div.style.left = Math.random() * 80 + 10 + '%';
+            div.style.top = Math.random() * 70 + 10 + '%';
+            div.textContent = rad;
+            div.onclick = () => {
+                state.radicalsCollected.push({ rad, id: Date.now() + Math.random() });
+                div.remove();
+                updateStats();
+                if (state.radicalsCollected.length >= 3) {
+                    showOverlay("Phase 1 Complete", "You've gathered the raw essence. Proceed to the Forge.", "Go to Forge", initForge);
+                }
+            };
+            elements.forest.appendChild(div);
+            setTimeout(() => div.remove(), 5000);
+        }
+
+        // --- PHASE 2: FORGE (點擊式合成) ---
+        function initForge() {
+            state.currentPhase = 'forge';
+            state.selectedRadicalIndex = null;
+            document.getElementById('phase-collect').classList.add('hidden');
+            document.getElementById('phase-forge').classList.remove('hidden');
+            
+            resetForgeDisplay();
+            renderForgeInventory();
+            
+            const target = WORDS_DATABASE[state.forgedWords.length];
+            elements.forgeComponent.textContent = target.component;
+        }
+
+        function resetForgeDisplay() {
+            elements.dropZone.textContent = '?';
+            elements.dropZone.className = "w-28 h-28 border-4 border-dashed border-gray-600 rounded-3xl flex items-center justify-center text-5xl text-gray-600 bg-gray-900 transition-all duration-300 transform";
+            elements.forgeResult.textContent = '';
+            elements.instruction.textContent = "Step 1: Select a material from your bag.";
+        }
+
+        function renderForgeInventory() {
+            elements.forgeMaterials.innerHTML = '';
+            state.radicalsCollected.forEach((item, index) => {
+                const d = document.createElement('div');
+                d.className = `inventory-item w-20 h-20 bg-gray-800 border-2 border-blue-500/30 rounded-2xl flex items-center justify-center text-4xl text-blue-200 select-none shadow-lg ${state.selectedRadicalIndex === index ? 'selected-material' : ''}`;
+                d.textContent = item.rad;
+                d.onclick = () => selectMaterial(index);
+                elements.forgeMaterials.appendChild(d);
+            });
+        }
+
+        function selectMaterial(index) {
+            state.selectedRadicalIndex = index;
+            renderForgeInventory();
+            elements.instruction.textContent = "Step 2: Tap the '?' Altar to infuse the power!";
+            elements.dropZone.classList.add('altar-active');
+            speak(`Selected ${state.radicalsCollected[index].rad}`);
+        }
+
+        elements.dropZone.onclick = () => {
+            if (state.selectedRadicalIndex === null) {
+                elements.instruction.textContent = "You must select a material first!";
+                return;
+            }
+
+            const material = state.radicalsCollected[state.selectedRadicalIndex];
+            const currentTarget = WORDS_DATABASE[state.forgedWords.length];
+
+            if (material.rad === currentTarget.radical) {
+                // SUCCESS
+                state.forgedWords.push(currentTarget);
+                state.radicalsCollected.splice(state.selectedRadicalIndex, 1);
+                state.selectedRadicalIndex = null;
+                
+                elements.dropZone.classList.remove('altar-active');
+                elements.dropZone.textContent = material.rad;
+                elements.dropZone.classList.add('success-flash', 'border-green-500', 'text-green-400');
+                elements.forgeResult.innerHTML = `<span class="text-green-400">Weapon "${currentTarget.target}" Awakened!</span>`;
+                speak(`Correct! Forged the character ${currentTarget.target}`);
+
+                setTimeout(() => {
+                    if (state.forgedWords.length < 3) {
+                        initForge();
+                    } else {
+                        showOverlay("Master Smith", "Your arsenal is complete. Show no mercy to the King.", "Final Battle", initBossBattle);
+                    }
+                }, 1500);
+            } else {
+                // FAILURE
+                state.hp -= 15;
+                updateStats();
+                elements.forgeResult.innerHTML = `<span class="text-red-500">Disharmony! -15 HP</span>`;
+                speak("The components do not match.");
+                document.getElementById('game-container').classList.add('shake');
+                setTimeout(() => document.getElementById('game-container').classList.remove('shake'), 500);
+            }
+        };
+
+        // --- PHASE 3: BOSS ---
+        function initBossBattle() {
+            state.currentPhase = 'boss';
+            document.getElementById('phase-forge').classList.add('hidden');
+            document.getElementById('phase-boss').classList.remove('hidden');
+            state.currentBossTarget = WORDS_DATABASE[0];
+            renderBattle();
+        }
+
+        function renderBattle() {
+            const data = state.currentBossTarget;
+            elements.sentence.innerHTML = '';
+            elements.arsenal.innerHTML = '';
+
+            data.sentence.forEach((char, idx) => {
+                const span = document.createElement('div');
+                if (idx === data.missingIndex) {
+                    span.className = "w-16 h-16 border-b-4 border-red-600 flex items-center justify-center text-red-500 bg-red-500/10 rounded-t-lg transition-all cursor-pointer hover:bg-red-500/20";
+                    span.textContent = '?';
+                    span.onclick = () => {
+                        if (state.selectedBossWeapon === undefined) return;
+                        handleAttack(state.selectedBossWeapon, span);
+                    };
+                } else {
+                    span.className = "w-16 h-16 flex items-center justify-center text-gray-400";
+                    span.textContent = char;
+                }
+                elements.sentence.appendChild(span);
+            });
+
+            state.forgedWords.forEach((w, idx) => {
+                const btn = document.createElement('div');
+                btn.className = `inventory-item w-20 h-20 bg-red-950/20 border-2 border-red-500/50 rounded-2xl flex items-center justify-center text-4xl text-red-100 shadow-lg ${state.selectedBossWeapon === w.target ? 'selected-material' : ''}`;
+                btn.textContent = w.target;
+                btn.onclick = () => {
+                    state.selectedBossWeapon = w.target;
+                    renderBattle();
+                };
+                elements.arsenal.appendChild(btn);
+            });
+        }
+
+        function handleAttack(word, slot) {
+            if (word === state.currentBossTarget.target) {
+                slot.textContent = word;
+                slot.className = "w-16 h-16 flex items-center justify-center text-green-400 font-black scale-110 border-none transition-all";
+                state.bossHp -= 34;
+                elements.bossHp.style.width = Math.max(0, state.bossHp) + '%';
+                showDamage(100);
+                speak(`Critical hit!`);
+                state.selectedBossWeapon = null;
+
+                setTimeout(() => {
+                    const idx = WORDS_DATABASE.indexOf(state.currentBossTarget) + 1;
+                    if (idx < WORDS_DATABASE.length) {
+                        state.currentBossTarget = WORDS_DATABASE[idx];
+                        renderBattle();
+                    } else {
+                        showOverlay("Victory", "Wordless Kingdom is liberated!", "Replay", () => location.reload());
+                    }
+                }, 1200);
+            } else {
+                state.hp -= 20;
+                updateStats();
+                speak(`Miss!`);
+                document.body.classList.add('shake');
+                setTimeout(() => document.body.classList.remove('shake'), 500);
+            }
+        }
+
+        // --- Utils ---
+        function updateStats() {
+            elements.radCount.textContent = `${state.radicalsCollected.length} / 3`;
+            elements.hpBar.style.width = Math.max(0, state.hp) + '%';
+            if (state.hp <= 0) {
+                showOverlay("Quest Failed", "Your spirit returns to the forest...", "Respawn", () => location.reload());
+            }
+        }
+
+        function showOverlay(title, desc, btnText, action) {
+            document.getElementById('overlay-title').textContent = title;
+            document.getElementById('overlay-desc').textContent = desc;
+            const btn = document.getElementById('btn-overlay-action');
+            btn.textContent = btnText;
+            btn.onclick = () => {
+                elements.overlay.classList.add('hidden');
+                action();
+            };
+            elements.overlay.classList.remove('hidden');
+        }
+
+        function showDamage(num) {
+            const popup = document.getElementById('damage-popup');
+            popup.textContent = `-${num}`;
+            popup.classList.remove('hidden');
+            setTimeout(() => popup.classList.add('hidden'), 1000);
+        }
+
+        setInterval(spawnRadical, 2500);
+        window.onload = updateStats;
+    </script>
+</body>
+</html>
